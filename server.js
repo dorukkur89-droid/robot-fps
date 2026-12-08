@@ -161,10 +161,20 @@ wss.on('connection', ws => {
       .slice(0, 14);
 
     if (m.t === 'create') {
+      const requestedCode = String(m.code || '').trim().toUpperCase();
+
+      if (!/^[A-Z0-9]{5}$/.test(requestedCode)) {
+        return send(ws, { t: 'err', m: '5 karakterli bir oda kodu gir' });
+      }
+
+      if (rooms.has(requestedCode)) {
+        return send(ws, { t: 'err', m: 'Bu oda kodu zaten kullanımda' });
+      }
+
       detach(ws, true);
 
       const room = {
-        code: newCode(),
+        code: requestedCode,
         robots: makeRobots(),
         slots: [],
         host: 0,
