@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Robot Savaşı FPS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{margin:0;box-sizing:border-box}
+body{overflow:hidden;background:#000;font-family:'Segoe UI',Arial,sans-serif;color:#cfefff;user-select:none}
+canvas{display:block}
+.hud{position:fixed;pointer-events:none}
+#bars{top:14px;left:50%;transform:translateX(-50%);width:min(640px,92vw);display:flex;gap:16px}
+.bar{flex:1}
+.bar span{font-size:12px;letter-spacing:3px;display:flex;justify-content:space-between;margin-bottom:3px}
+.track{height:12px;border:1px solid;background:rgba(0,0,0,.45);clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.fill{height:100%;width:100%;transition:width .15s}
+#hp .track{border-color:#ff3d71}#hp .fill{background:#ff3d71;box-shadow:0 0 10px #ff3d71}
+#ar .track{border-color:#00e5ff}#ar .fill{background:#00e5ff;box-shadow:0 0 10px #00e5ff}
+#stats{top:14px;right:18px;text-align:right;font-size:13px;letter-spacing:2px;line-height:1.7;text-shadow:0 0 8px #00e5ff}
+#stats b{font-size:22px;color:#fff}
+#dash{bottom:26px;left:50%;transform:translateX(-50%);width:260px}
+#dash .track{border-color:#ffd54a}#dash .fill{background:#ffd54a;box-shadow:0 0 10px #ffd54a}
+#cross{top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;color:#7ff}
+#cross.hit{color:#ff4444}
+#dmg{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(255,0,40,.75) 100%)}
+#dmg.armor{background:radial-gradient(ellipse at center,transparent 45%,rgba(0,190,255,.6) 100%)}
+#speed{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 30%,rgba(180,240,255,.55) 100%)}
+#menu{position:fixed;inset:0;background:rgba(3,6,20,.85);display:flex;align-items:center;justify-content:center;z-index:5}
+#box{text-align:center;max-width:560px;padding:34px;border:1px solid #00e5ff;box-shadow:0 0 30px rgba(0,229,255,.35);background:rgba(8,12,34,.9)}
+#box h1{font-size:40px;letter-spacing:6px;color:#00e5ff;text-shadow:0 0 18px #00e5ff;margin-bottom:10px}
+#box p{margin:8px 0;line-height:1.6;font-size:14px}
+#box .keys{font-size:13px;color:#9fd8ff;margin:16px 0}
+#btn{margin-top:14px;padding:14px 38px;font-size:18px;letter-spacing:4px;background:transparent;color:#00e5ff;border:2px solid #00e5ff;cursor:pointer}
+#btn:hover{background:#00e5ff;color:#001}
+#mp input{background:#0a1030;border:1px solid #2a5a7a;color:#cfefff;padding:9px;margin:4px;font-size:14px;width:170px}
+.b2{padding:9px 16px;margin:4px;background:transparent;color:#7ff;border:1px solid #7ff;cursor:pointer;letter-spacing:2px}.b2:hover{background:#7ff;color:#001}
+</style></head><body>
+<div class="hud" id="dmg"></div><div class="hud" id="speed"></div>
+<div class="hud" id="bars">
+ <div class="bar" id="hp"><span>HEALTH <b id="hpv">100</b></span><div class="track"><div class="fill" id="hpf"></div></div></div>
+ <div class="bar" id="ar"><span>ARMOR <b id="arv">100</b></span><div class="track"><div class="fill" id="arf"></div></div></div>
+</div>
+<div class="hud" id="room" style="top:14px;left:18px;font-size:12px;letter-spacing:2px"></div>
+<div class="hud" id="stats">KALAN ROBOT <b id="rem">0</b><br>ÖLDÜRÜLEN <b id="kill">0</b></div>
+<div class="hud" id="dash"><span style="font-size:12px;letter-spacing:3px">DASH <b id="dashv">HAZIR</b></span><div class="track"><div class="fill" id="dashf"></div></div></div>
+<svg class="hud" id="cross" viewBox="0 0 30 30" stroke="currentColor" stroke-width="2" fill="none"><path d="M15 2v8M15 20v8M2 15h8M20 15h8"/><circle cx="15" cy="15" r="1.5" fill="currentColor"/></svg>
+<div id="menu"><div id="box">
+ <h1 id="mt">ROBOT SAVAŞI</h1>
+ <p id="ms">Neon şehir robot ordusu tarafından işgal edildi. Hepsini yok et!</p>
+ <div class="keys">W A S D — Hareket &nbsp;|&nbsp; MOUSE — Bakış &nbsp;|&nbsp; SOL TIK — Ateş<br>SHIFT — Koşu &nbsp;|&nbsp; SPACE — DASH (ileri atılma) &nbsp;|&nbsp; ESC — Duraklat</div>
+ <button id="btn">TEK OYUNCU</button>
+ <div id="mp"><p style="margin-top:16px;font-size:12px;letter-spacing:3px;color:#9fd8ff">— ONLINE CO-OP —</p>
+ <input id="pname" placeholder="Oyuncu adı" maxlength="14"> <input id="srv" placeholder="Sunucu (ws://...)"><br>
+ <button class="b2" id="cr">CREATE ROOM</button> <input id="code" placeholder="ODA KODU" maxlength="5" style="width:110px;text-transform:uppercase"> <button class="b2" id="jn">JOIN ROOM</button>
+ <div id="mperr" style="color:#ff6b8a;font-size:13px;min-height:18px;margin-top:6px"></div></div>
+ <button class="b2" id="leave" style="display:none;margin-top:10px">ODADAN AYRIL</button>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=>{
+const T=THREE,$=id=>document.getElementById(id);
+let rng=Math.random;const R=()=>rng(),rr=(a,b)=>a+R()*(b-a),cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene=new T.Scene();scene.background=new T.Color(0x070b24);scene.fog=new T.Fog(0x070b24,50,230);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,500);cam.rotation.order='YXZ';scene.add(cam);
+scene.add(new T.HemisphereLight(0x9fb4ff,0x2a1a40,1));
+const sun=new T.DirectionalLight(0xffffff,.7);sun.position.set(50,100,30);scene.add(sun);
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+
+/* ---------- ŞEHİR ---------- */
+{let a=1337;rng=()=>{a|=0;a=a+0x6D2B79F5|0;let q=Math.imul(a^a>>>15,1|a);q=q+Math.imul(q^q>>>7,61|q)^q;return((q^q>>>14)>>>0)/4294967296}}
+const solids=[],cols=[],RC=[-110,-66,-22,22,66,110];
+const ground=new T.Mesh(new T.PlaneGeometry(420,420),new T.MeshLambertMaterial({color:0x15172a}));
+ground.rotation.x=-Math.PI/2;scene.add(ground);
+const lineM=new T.MeshBasicMaterial({color:0xffd54a});
+RC.forEach(r=>{
+ const a=new T.Mesh(new T.PlaneGeometry(310,.4),lineM);a.rotation.x=-Math.PI/2;a.position.set(0,.03,r);scene.add(a);
+ const b=new T.Mesh(new T.PlaneGeometry(.4,310),lineM);b.rotation.x=-Math.PI/2;b.position.set(r,.03,0);scene.add(b);
+});
+const hues=[0x00e5ff,0xff2d95,0x7c4dff,0xffab00,0x00e676,0x2979ff,0xff5252];
+const bc=document.createElement('canvas');bc.width=bc.height=64;
+{const g=bc.getContext('2d');g.fillStyle='#10132a';g.fillRect(0,0,64,64);
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){g.fillStyle=R()<.55?'#ffffff':'#1b2040';g.fillRect(x*8+1,y*8+2,6,4)}}
+const baseTex=new T.CanvasTexture(bc);baseTex.wrapS=baseTex.wrapT=T.RepeatWrapping;
+function addBox(x,z,w,d,h,mat,collide=true){
+ const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);m.position.set(x,h/2,z);scene.add(m);solids.push(m);
+ if(collide)cols.push({minx:x-w/2,maxx:x+w/2,minz:z-d/2,maxz:z+d/2,h});return m;
+}
+function addBuilding(x,z,w,d,h){
+ const col=hues[(R()*hues.length)|0],t=baseTex.clone();t.needsUpdate=true;t.repeat.set(w/10,h/10);
+ addBox(x,z,w,d,h,new T.MeshLambertMaterial({color:col,map:t,emissive:col,emissiveMap:t,emissiveIntensity:.8}));
+ const cap=new T.Mesh(new T.BoxGeometry(w+.4,.6,d+.4),new T.MeshBasicMaterial({color:col}));cap.position.set(x,h+.3,z);scene.add(cap);
+}
+const slabM=new T.MeshLambertMaterial({color:0x252845});
+for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+ const cx=i*44,cz=j*44;
+ const s=new T.Mesh(new T.PlaneGeometry(30,30),slabM);s.rotation.x=-Math.PI/2;s.position.set(cx,.02,cz);scene.add(s);
+ if(!i&&!j)continue;
+ const tall=Math.abs(i)+Math.abs(j)<4;
+ for(const sx of[-1,1])for(const sz of[-1,1]){
+  if(R()<.15)continue;
+  addBuilding(cx+sx*7.5,cz+sz*7.5,rr(10,12.5),rr(10,12.5),rr(14,tall?85:45));
+ }
+}
+// meydan: neon kule + kasalar
+addBox(0,0,5,5,16,new T.MeshBasicMaterial({color:0x00e5ff}));
+[[-10,-10],[10,-10],[-10,10],[10,10],[0,-11],[0,11]].forEach(([x,z],k)=>addBox(x,z,3,3,3,new T.MeshLambertMaterial({color:hues[k],emissive:hues[k],emissiveIntensity:.35})));
+// sınır duvarları
+const wallM=new T.MeshLambertMaterial({color:0x0c0f26,emissive:0x151a48});
+addBox(0,-152,310,2,40,wallM);addBox(0,152,310,2,40,wallM);addBox(-152,0,2,310,40,wallM);addBox(152,0,2,310,40,wallM);
+// uçan arabalar
+const cars=[];
+for(let i=0;i<16;i++){
+ const m=new T.Mesh(new T.BoxGeometry(4,.9,1.8),new T.MeshBasicMaterial({color:hues[i%7]}));
+ const ax=R()<.5,r=RC[(R()*6)|0];m.position.set(ax?rr(-160,160):r,rr(16,36),ax?r:rr(-160,160));
+ scene.add(m);cars.push({m,ax,d:R()<.5?1:-1,sp:rr(14,30)});if(!ax)m.rotation.y=Math.PI/2;
+}
+{const p=[];for(let i=0;i<500;i++){const a=R()*6.28,b=R()*1.2+.1,r=320;p.push(Math.cos(a)*Math.cos(b)*r,Math.sin(b)*r,Math.sin(a)*Math.cos(b)*r)}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ scene.add(new T.Points(g,new T.PointsMaterial({size:1.5,fog:false})));}
+rng=Math.random;
+function push(p,rad){
+ for(const c of cols){
+  const nx=cl(p.x,c.minx,c.maxx),nz=cl(p.z,c.minz,c.maxz),dx=p.x-nx,dz=p.z-nz,dd=dx*dx+dz*dz;
+  if(dd<rad*rad){
+   if(dd>1e-6){const l=Math.sqrt(dd);p.x=nx+dx/l*rad;p.z=nz+dz/l*rad}
+   else{const ex=Math.min(p.x-c.minx,c.maxx-p.x),ez=Math.min(p.z-c.minz,c.maxz-p.z);
+    if(ex<ez)p.x=(p.x-c.minx<c.maxx-p.x)?c.minx-rad:c.maxx+rad;else p.z=(p.z-c.minz<c.maxz-p.z)?c.minz-rad:c.maxz+rad}
+  }
+ }
+}
+const hitsWall=q=>{for(const c of cols)if(q.x>c.minx&&q.x<c.maxx&&q.z>c.minz&&q.z<c.maxz&&q.y<c.h)return true;return false};
+
+/* ---------- SES ---------- */
+let ac,nb;
+function initAudio(){
+ if(ac){ac.resume();return}
+ ac=new(window.AudioContext||window.webkitAudioContext)();
+ nb=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+}
+function noise(dur,f,vol,type='lowpass',f2){
+ if(!ac||vol<.005)return;const t=ac.currentTime,s=ac.createBufferSource();s.buffer=nb;
+ const fl=ac.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+dur);
+ const g=ac.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ s.connect(fl);fl.connect(g);g.connect(ac.destination);s.start(t,Math.random()*.4,dur);
+}
+function tone(type,f1,f2,dur,vol){
+ if(!ac||vol<.005)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const sGun=()=>{noise(.09,2800,.45);tone('square',160,50,.08,.2)};
+const sRob=v=>{noise(.12,1500,.2*v,'bandpass');tone('sawtooth',700,200,.15,.08*v)};
+const sBoom=v=>{noise(.7,900,.9*v,'lowpass',80);tone('sine',90,30,.5,.5*v)};
+const sDash=()=>noise(.35,400,.5,'highpass',4000);
+const sHurt=()=>{tone('square',220,90,.25,.18);noise(.15,800,.3)};
+const sHit=()=>tone('triangle',900,600,.05,.1);
+
+/* ---------- OYUNCU + SİLAH ---------- */
+const P={pos:new T.Vector3(0,1.7,14),vel:new T.Vector3(),yaw:0,pitch:0,hp:100,ar:100,dashCd:0,dashT:0,dashDir:new T.Vector3()};
+const gun=new T.Group();cam.add(gun);const GP=new T.Vector3(.2,-.22,-.45);gun.position.copy(GP);
+const gm=new T.MeshStandardMaterial({color:0x2b2f3a,metalness:.8,roughness:.35}),
+ gg=new T.MeshStandardMaterial({color:0x00e5ff,emissive:0x00aacc,emissiveIntensity:.9}),
+ skin=new T.MeshStandardMaterial({color:0xe0ac84,roughness:.8}),slv=new T.MeshStandardMaterial({color:0x2b3a67,roughness:.9});
+function gb(w,h,d,m,x,y,z,rx=0,ry=0){const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);b.rotation.set(rx,ry,0);gun.add(b);return b}
+gb(.09,.11,.55,gm,0,0,0);gb(.07,.07,.22,gm,0,.01,-.36);gb(.035,.035,.2,gm,0,.01,-.55);
+gb(.06,.2,.1,gm,0,-.14,.05,.15);gb(.02,.015,.4,gg,0,.065,-.05);gb(.06,.1,.22,gm,0,-.02,.36);
+gb(.03,.04,.04,gm,0,.09,-.1);gb(.05,.12,.06,gm,0,-.1,.14,.3);
+gb(.09,.09,.11,skin,0,-.17,.13);gb(.1,.1,.5,slv,.03,-.3,.45,.5);          // sağ el + kol
+gb(.1,.09,.13,skin,-.01,-.08,-.32);gb(.11,.11,.6,slv,-.12,-.2,-.02,.3,-.3); // sol el + kol
+const fl=new T.Group();fl.position.set(0,.01,-.7);gun.add(fl);
+const flM=new T.MeshBasicMaterial({color:0xffb347,blending:T.AdditiveBlending,transparent:true,side:T.DoubleSide,depthWrite:false});
+for(let k=0;k<2;k++){const p=new T.Mesh(new T.PlaneGeometry(.22,.22),flM);p.rotation.z=k*Math.PI/4;fl.add(p)}
+const fp=new T.Mesh(new T.PlaneGeometry(.22,.22),flM);fp.rotation.y=Math.PI/2;fl.add(fp);fl.visible=false;
+const flL=new T.PointLight(0xffaa33,0,14);fl.add(flL);
+
+/* ---------- PARÇACIKLAR ---------- */
+const pg=new T.BoxGeometry(1,1,1),pms={},parts=[],fxs=[],projs=[],tracers=[];
+const pm=c=>pms[c]||(pms[c]=new T.MeshBasicMaterial({color:c}));
+function burst(p,c,n,sp,sz,life){
+ for(let i=0;i<n;i++){
+  const m=new T.Mesh(pg,pm(c));m.position.copy(p);const s=sz*rr(.5,1.2);m.scale.setScalar(s);scene.add(m);
+  parts.push({m,v:new T.Vector3(rr(-1,1),rr(-.3,1.2),rr(-1,1)).multiplyScalar(sp*rr(.4,1)),l:life*rr(.6,1),L:life,s});
+ }
+ while(parts.length>350)scene.remove(parts.shift().m);
+}
+const sphG=new T.SphereGeometry(1,12,10);
+function fireball(p,s){const m=new T.Mesh(sphG,new T.MeshBasicMaterial({color:0xffa726,transparent:true,opacity:.9}));m.position.copy(p);scene.add(m);fxs.push({m,l:.4,L:.4,s})}
+const tm=new T.LineBasicMaterial({color:0xffe082});
+function tracer(a,b){const l=new T.Line(new T.BufferGeometry().setFromPoints([a,b]),tm);scene.add(l);tracers.push({l,t:.05})}
+
+/* ---------- ROBOTLAR ---------- */
+const robots=[];
+const MP={on:false,host:false,ws:null,id:0,name:"",code:"",token:"",remote:null,lost:false,leaving:false,url:"",list:null};
+const TYPES=[
+ {s:.8,hp:40,sp:8,cd:1.1,dmg:6,c:0x00e5ff,pel:1,sp_:.05},
+ {s:1,hp:70,sp:5.5,cd:.9,dmg:8,c:0xff3d71,pel:1,sp_:.05},
+ {s:1.5,hp:160,sp:3.5,cd:1.7,dmg:9,c:0xffb300,pel:3,sp_:.1}];
+const randRoad=()=>{const r=RC[(R()*6)|0],o=rr(-140,140);return R()<.5?{x:r,z:o}:{x:o,z:r}};
+function mkRobot(type,x,z,id,hp){
+ const ty=TYPES[type],g=new T.Group(),parts=[];
+ const main=new T.MeshStandardMaterial({color:ty.c,metalness:.5,roughness:.4,emissive:0}),
+  dark=new T.MeshStandardMaterial({color:0x22263a,metalness:.7,roughness:.5}),eyeM=new T.MeshBasicMaterial({color:0xff1744});
+ const r={g,id,type,ty,hp:hp||ty.hp,tx:x,tz:z,trot:0,main,x,z,alert:0,fcd:rr(.5,2),wp:randRoad(),strafe:R()<.5?1:-1,st:rr(1,3),flash:0,stun:0,ph:R()*6,los:false,lcd:R()*.3,sx:x,sz:z,sT:1,rad:.55*ty.s,parts,legs:[],rot:R()*6};
+ const bx=(w,h,d,m,px,py,pz,par=g,head=false)=>{const me=new T.Mesh(new T.BoxGeometry(w,h,d),m);me.position.set(px,py,pz);par.add(me);me.userData={robot:r,head};parts.push(me);return me};
+ bx(1,1.2,.6,main,0,1.75,0);bx(.7,.3,.5,dark,0,1.05,0);bx(.5,.45,.5,dark,0,2.65,0,g,true);bx(.4,.1,.05,eyeM,0,2.67,.26,g,true);
+ if(type==1)bx(.05,.45,.05,main,.15,3.05,0,g,true);
+ if(type==2){bx(.45,.3,.55,main,-.78,2.25,0);bx(.45,.3,.55,main,.78,2.25,0)}
+ if(type==0)bx(.8,.15,.8,eyeM,0,.95,0);
+ bx(.25,1,.25,dark,-.7,1.7,0);bx(.25,1,.25,dark,.7,1.7,0);bx(.2,.2,.9,main,.7,1.5,.5);
+ for(const sx of[-1,1]){const lp=new T.Group();lp.position.set(sx*.25,1,0);g.add(lp);bx(.3,1,.3,dark,0,-.5,0,lp);r.legs.push(lp)}
+ g.scale.setScalar(ty.s);g.position.set(x,0,z);scene.add(g);robots.push(r);return r;
+}
+const rayL=new T.Raycaster();
+function los(r,TP){
+ const o=new T.Vector3(r.x,2*r.ty.s,r.z),t=new T.Vector3(TP.x,1.5,TP.z),d=t.clone().sub(o),L=d.length();
+ rayL.set(o,d.normalize());rayL.far=L;return rayL.intersectObjects(solids,false).length===0;
+}
+function rShoot(r,d,TP){
+ r.g.updateMatrixWorld(true);const o=r.g.localToWorld(new T.Vector3(.7,1.5,.95)),t=new T.Vector3(TP.x,1.3,TP.z);
+ for(let k=0;k<r.ty.pel;k++){
+  const dir=t.clone().sub(o).normalize();dir.x+=rr(-1,1)*r.ty.sp_;dir.y+=rr(-1,1)*r.ty.sp_*.5;dir.z+=rr(-1,1)*r.ty.sp_;dir.normalize();
+  const m=new T.Mesh(sphG,pm(0xff5522));m.scale.setScalar(r.type==2?.25:.17);m.position.copy(o);scene.add(m);
+  projs.push({m,v:dir.multiplyScalar(38),l:3,dmg:r.ty.dmg});
+  if(MP.on)send({t:"rp",o:[o.x,o.y,o.z],v:[dir.x,dir.y,dir.z],d:r.ty.dmg,s:r.type==2?.25:.17});
+ }
+ sRob(cl(1-d/80,.05,1));
+}
+function updRobot(r,dt){
+ if(MP.on&&!MP.host){guestRobot(r,dt);return}
+ const TP=pickT(r);if(!TP)r.alert=0;
+ const dx=TP?TP.x-r.x:0,dz=TP?TP.z-r.z:0,d=TP?Math.hypot(dx,dz):999,s=r.ty.s;let mv=false,tx=0,tz=0;
+ r.lcd-=dt;if(r.lcd<=0){r.lcd=.35;r.los=d<60&&!!TP&&los(r,TP);if(d<14||(r.los&&d<50))r.alert=8}
+ if(r.flash>0){r.flash-=dt;if(r.flash<=0)r.main.emissive.setHex(0)}
+ if(r.stun>0)r.stun-=dt;
+ else if(r.alert>0){
+  r.alert-=dt;r.rot=Math.atan2(dx,dz);
+  r.st-=dt;if(r.st<=0){r.st=rr(1.5,3);r.strafe=-r.strafe}
+  const f=d>20?1:d<10?-1:0,fx=dx/d,fz=dz/d;
+  tx=fx*f+(-fz)*r.strafe*.7;tz=fz*f+fx*r.strafe*.7;mv=true;
+  r.fcd-=dt;if(r.fcd<=0&&r.los&&d<55){rShoot(r,d,TP);r.fcd=r.ty.cd*rr(.8,1.3)}
+ }else{
+  const wx=r.wp.x-r.x,wz=r.wp.z-r.z,wd=Math.hypot(wx,wz);
+  if(wd<3)r.wp=randRoad();else{tx=wx/wd*.5;tz=wz/wd*.5;r.rot=Math.atan2(wx,wz);mv=true}
+ }
+ if(mv){r.x+=tx*r.ty.sp*dt;r.z+=tz*r.ty.sp*dt;r.ph+=r.ty.sp*dt*1.6}
+ for(const o of robots)if(o!==r){const ex=r.x-o.x,ez=r.z-o.z,ed=Math.hypot(ex,ez),m=r.rad+o.rad;if(ed<m&&ed>.001){r.x+=ex/ed*(m-ed)*.5;r.z+=ez/ed*(m-ed)*.5}}
+ push(r,r.rad);r.x=cl(r.x,-148,148);r.z=cl(r.z,-148,148);
+ r.sT-=dt;if(r.sT<=0){r.sT=1;if(mv&&Math.hypot(r.x-r.sx,r.z-r.sz)<1.2){if(r.alert>0)r.strafe=-r.strafe;else r.wp=randRoad()}r.sx=r.x;r.sz=r.z}
+ let da=((r.rot-r.g.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI;r.g.rotation.y+=da*Math.min(1,dt*8);
+ r.g.position.set(r.x,0,r.z);
+ const sw=mv?Math.sin(r.ph)*.7:0;r.legs[0].rotation.x=sw;r.legs[1].rotation.x=-sw;
+}
+function dmgRobot(r,d){
+ if(MP.on){send({t:"hit",id:r.id,d});r.flash=.08;r.main.emissive.setHex(0xffffff);return}
+ r.hp-=d;r.flash=.08;r.stun=.12;r.alert=8;r.main.emissive.setHex(0xffffff);
+ if(r.hp<=0)killRobot(r);
+}
+function killRobot(r){
+ const p=new T.Vector3(r.x,1.6*r.ty.s,r.z),dist=Math.hypot(P.pos.x-r.x,P.pos.z-r.z);
+ burst(p,r.ty.c,14,10,.35*r.ty.s,1);burst(p,0xffa726,16,12,.2,.7);burst(p,0x22263a,8,9,.3*r.ty.s,1);fireball(p,1.6*r.ty.s);
+ sBoom(cl(1-dist/120,.1,1));scene.remove(r.g);robots.splice(robots.indexOf(r),1);kills++;
+ if(!robots.length&&!MP.on)end('win');
+}
+
+/* ---------- OYUN DURUMU ---------- */
+const TOTAL=20;let state='menu',kills=0,firing=false,fireCd=0,recoil=0,kick=0,flashT=0,hitmark=0,dmgFx=0,shake=0,t=0;
+const keys={};
+function reset(){
+ robots.forEach(r=>scene.remove(r.g));robots.length=0;
+ [projs,parts].forEach(a=>{a.forEach(o=>scene.remove(o.m));a.length=0});
+ fxs.forEach(o=>scene.remove(o.m));fxs.length=0;tracers.forEach(o=>scene.remove(o.l));tracers.length=0;
+ P.pos.set(0,1.7,14);P.vel.set(0,0,0);P.yaw=P.pitch=0;P.hp=P.ar=100;P.dashCd=P.dashT=0;kills=0;dmgFx=0;
+ P.dead=false;
+ if(MP.on)spawnList(MP.list||[]);else for(let i=0;i<TOTAL;i++){
+  let p;do{p=randRoad()}while(Math.hypot(p.x-P.pos.x,p.z-P.pos.z)<50);
+  mkRobot(i<8?0:i<16?1:2,p.x,p.z);
+ }
+}
+function setMenu(t,s,b){$('mt').textContent=t;$('ms').textContent=s;$('btn').textContent=b;$('menu').style.display='flex';$('mp').style.display=(MP.on||state!=='menu')?'none':'block';$('leave').style.display=MP.on?'inline-block':'none'}
+function end(k){
+ state=k;firing=false;document.exitPointerLock();
+ if(k==='over')setMenu('GAME OVER',`Öldürülen robot: ${kills} / ${TOTAL}`,MP.on?'YENİDEN DOĞ':'YENİDEN BAŞLAT');
+ else setMenu('ZAFER','Tüm robotlar yok edildi! Şehir kurtarıldı.','TEKRAR OYNA');
+}
+function hurt(d){
+ const a=Math.min(P.ar,d);P.ar-=a;P.hp-=d-a;dmgFx=1;shake=.25;sHurt();
+ $('dmg').className='hud'+(P.ar>0?' armor':'');
+ if(P.hp<=0){P.hp=0;P.dead=true;end('over')}
+}
+function dash(){
+ if(state!=='play'||P.dashCd>0)return;
+ P.dashDir.set(-Math.sin(P.yaw),0,-Math.cos(P.yaw));P.dashT=.2;P.dashCd=2.5;sDash();
+}
+const ray=new T.Raycaster();
+function fire(){
+ recoil=Math.min(recoil+.05,.12);kick+=.01;flashT=.04;sGun();cam.updateMatrixWorld(true);
+ const dir=new T.Vector3(rr(-1,1)*.006,rr(-1,1)*.006,-1).applyQuaternion(cam.quaternion).normalize();
+ ray.set(cam.position,dir);ray.far=250;
+ const tg=solids.concat(ground);robots.forEach(r=>tg.push(...r.parts));
+ const hit=ray.intersectObjects(tg,false)[0],mz=gun.localToWorld(new T.Vector3(0,.02,-.7));
+ const ep=hit?hit.point:cam.position.clone().addScaledVector(dir,120);tracer(mz,ep);if(MP.on)send({t:"f",a:[mz.x,mz.y,mz.z],b:[ep.x,ep.y,ep.z]});
+ if(hit){
+  const u=hit.object.userData;
+  if(u.robot){dmgRobot(u.robot,u.head?28:14);burst(hit.point,0xffcc33,5,7,.1,.35);hitmark=.12;sHit()}
+  else burst(hit.point,0xffb74d,4,6,.1,.3);
+ }
+}
+
+/* ---------- GÜNCELLEME ---------- */
+const hpf=$('hpf'),arf=$('arf'),hpv=$('hpv'),arv=$('arv'),remE=$('rem'),killE=$('kill'),dashf=$('dashf'),dashv=$('dashv'),dmgE=$('dmg'),spdE=$('speed'),crossE=$('cross');
+function update(dt){
+ t+=dt;if(P.dead){firing=false;for(const k in keys)keys[k]=false}
+ // hareket
+ const fw=new T.Vector3(-Math.sin(P.yaw),0,-Math.cos(P.yaw)),rt=new T.Vector3(Math.cos(P.yaw),0,-Math.sin(P.yaw));
+ const w=new T.Vector3();
+ if(keys.KeyW)w.add(fw);if(keys.KeyS)w.sub(fw);if(keys.KeyD)w.add(rt);if(keys.KeyA)w.sub(rt);
+ const moving=w.lengthSq()>0;if(moving)w.normalize();
+ const sprint=(keys.ShiftLeft||keys.ShiftRight)&&moving,spd=sprint?17:10;
+ if(P.dashT>0){P.dashT-=dt;P.vel.copy(P.dashDir).multiplyScalar(60);if(P.dashT<=0)P.vel.copy(P.dashDir).multiplyScalar(18)}
+ else{const k=1-Math.exp(-12*dt);P.vel.x+=(w.x*spd-P.vel.x)*k;P.vel.z+=(w.z*spd-P.vel.z)*k}
+ const n=Math.max(1,Math.ceil(P.vel.length()*dt/.4));
+ for(let i=0;i<n;i++){P.pos.x+=P.vel.x*dt/n;P.pos.z+=P.vel.z*dt/n;push(P.pos,.5)}
+ P.pos.x=cl(P.pos.x,-149,149);P.pos.z=cl(P.pos.z,-149,149);
+ if(P.dashCd>0)P.dashCd-=dt;
+ const dashing=P.dashT>0,bob=moving?Math.sin(t*(sprint?16:11))*.05:0;
+ cam.position.set(P.pos.x,1.7+bob-(dashing?.25:0),P.pos.z);
+ shake=Math.max(0,shake-dt);kick*=Math.exp(-8*dt);
+ cam.rotation.set(P.pitch+kick,P.yaw,shake>0?rr(-1,1)*shake*.12:0);
+ const tf=75+(dashing?30:0)+(sprint?6:0);cam.fov+=(tf-cam.fov)*(1-Math.exp(-14*dt));cam.updateProjectionMatrix();
+ spdE.style.opacity=dashing?.7:0;
+ // ateş
+ fireCd-=dt;if(firing&&fireCd<=0){fire();fireCd=.085}
+ recoil*=Math.exp(-14*dt);
+ gun.position.set(GP.x+(moving?Math.sin(t*6)*.006:0),GP.y+(moving?Math.abs(Math.sin(t*10))*.01:0)+(dashing?-.03:0),GP.z+recoil);gun.rotation.x=recoil*1.5;
+ flashT-=dt;fl.visible=flashT>0;flL.intensity=flashT>0?2.5:0;if(flashT>0){fl.rotation.z=R()*6;fl.scale.setScalar(rr(.7,1.3))}
+ // robotlar
+ for(let i=robots.length-1;i>=0;i--)if(robots[i])updRobot(robots[i],dt);
+ // mermiler
+ for(let i=projs.length-1;i>=0;i--){
+  const p=projs[i],q=p.m.position;q.addScaledVector(p.v,dt);p.l-=dt;let rm=false;
+  if(q.y<0||p.l<=0||hitsWall(q)){burst(q,0xff7043,4,6,.12,.3);rm=true}
+  else if(Math.hypot(q.x-P.pos.x,q.z-P.pos.z)<.8&&q.y<2.1&&q.y>0){burst(q,0xff7043,4,6,.12,.3);rm=true;if((state==='play'||MP.on)&&!P.dead)hurt(p.dmg)}
+  if(rm){scene.remove(p.m);projs.splice(i,1);if(state!=='play')continue}
+ }
+ // efektler
+ for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.v.y-=18*dt;p.m.position.addScaledVector(p.v,dt);p.l-=dt;p.m.scale.setScalar(Math.max(.001,p.s*p.l/p.L));if(p.l<=0||p.m.position.y<0){scene.remove(p.m);parts.splice(i,1)}}
+ for(let i=fxs.length-1;i>=0;i--){const f=fxs[i];f.l-=dt;const k=1-f.l/f.L;f.m.scale.setScalar(f.s*(.3+k*1.2));f.m.material.opacity=Math.max(0,.9*(1-k));if(f.l<=0){scene.remove(f.m);fxs.splice(i,1)}}
+ for(let i=tracers.length-1;i>=0;i--){const o=tracers[i];o.t-=dt;if(o.t<=0){scene.remove(o.l);o.l.geometry.dispose();tracers.splice(i,1)}}
+ for(const c of cars){const m=c.m;if(c.ax){m.position.x+=c.d*c.sp*dt;if(Math.abs(m.position.x)>170)m.position.x*=-1}else{m.position.z+=c.d*c.sp*dt;if(Math.abs(m.position.z)>170)m.position.z*=-1}}
+ mpTick(dt,moving,sprint,dashing);
+ // HUD
+ hitmark-=dt;crossE.classList.toggle('hit',hitmark>0);
+ dmgFx=Math.max(0,dmgFx-dt*1.6);dmgE.style.opacity=dmgFx;
+ hpf.style.width=P.hp+'%';arf.style.width=P.ar+'%';hpv.textContent=Math.ceil(P.hp);arv.textContent=Math.ceil(P.ar);
+ remE.textContent=robots.length;killE.textContent=kills;
+ dashf.style.width=(P.dashCd>0?(1-P.dashCd/2.5)*100:100)+'%';dashv.textContent=P.dashCd>0?'DOLUYOR':'HAZIR';
+}
+
+/* ---------- ONLINE CO-OP ---------- */
+function spawnList(l){l.forEach(o=>mkRobot(o.type,o.x,o.z,o.id,o.hp))}
+function pickT(r){
+ let best=null,bd=1e9;
+ if(!P.dead){bd=Math.hypot(P.pos.x-r.x,P.pos.z-r.z);best=P.pos}
+ const q=MP.remote;
+ if(q&&q.alive&&q.init){const dd=Math.hypot(q.x-r.x,q.z-r.z);if(dd<bd){best={x:q.x,y:1.7,z:q.z}}}
+ return best;
+}
+function guestRobot(r,dt){
+ if(r.flash>0){r.flash-=dt;if(r.flash<=0)r.main.emissive.setHex(0)}
+ const k=1-Math.exp(-12*dt),ox=r.x,oz=r.z;r.x+=(r.tx-r.x)*k;r.z+=(r.tz-r.z)*k;
+ const da=((r.trot-r.g.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI;r.g.rotation.y+=da*Math.min(1,dt*10);
+ const mv=Math.hypot(r.x-ox,r.z-oz)>.01;r.g.position.set(r.x,0,r.z);
+ if(mv)r.ph+=r.ty.sp*dt*1.6;const sw=mv?Math.sin(r.ph)*.7:0;r.legs[0].rotation.x=sw;r.legs[1].rotation.x=-sw;
+}
+function mkAvatar(name){
+ const g=new T.Group(),m=new T.MeshStandardMaterial({color:0x2e7d32,metalness:.4,roughness:.5,emissive:0x0a3d0a});
+ const b=(w,h,d,mt,x,y,z)=>{const me=new T.Mesh(new T.BoxGeometry(w,h,d),mt);me.position.set(x,y,z);g.add(me);return me};
+ b(.7,.9,.4,m,0,1.15,0);b(.4,.4,.4,skin,0,1.8,0);b(.25,.8,.25,m,-.2,.4,0);b(.25,.8,.25,m,.2,.4,0);
+ b(.2,.7,.2,m,-.5,1.2,0);b(.2,.7,.2,m,.5,1.25,-.2);b(.1,.12,.7,gm,.3,1.2,-.5);
+ const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
+ x.font='bold 34px Arial';x.textAlign='center';x.fillStyle='#7CFC9A';x.strokeStyle='#000';x.lineWidth=5;x.strokeText(name,128,44);x.fillText(name,128,44);
+ const sp=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),depthTest:false}));sp.scale.set(3,.75,1);sp.position.y=2.6;g.add(sp);
+ const mf=new T.Mesh(new T.PlaneGeometry(.4,.4),flM);mf.position.set(.3,1.2,-.95);mf.visible=false;g.add(mf);
+ scene.add(g);return{g,mf,name,tx:0,ty:1.7,tz:0,tyaw:0,x:0,z:0,ey:1.7,yaw:0,alive:true,flashT:0,dash:false,init:false};
+}
+function updAvatar(q,dt){
+ const k=1-Math.exp(-14*dt);
+ if(!q.init){q.x=q.tx;q.z=q.tz;q.yaw=q.tyaw;q.init=true}
+ q.x+=(q.tx-q.x)*k;q.z+=(q.tz-q.z)*k;q.ey+=(q.ty-q.ey)*k;
+ const da=((q.tyaw-q.yaw+Math.PI*3)%(Math.PI*2))-Math.PI;q.yaw+=da*k;
+ q.g.visible=q.alive&&q.init;q.g.position.set(q.x,q.ey-1.7,q.z);q.g.rotation.y=q.yaw;q.g.scale.z=q.dash?1.35:1;
+ if(q.dash&&q.alive)burst(new T.Vector3(q.x,.4,q.z),0x00e5ff,1,2,.18,.3);
+ q.flashT-=dt;q.mf.visible=q.flashT>0;
+}
+let sendT=0,snapT=0;
+function mpTick(dt,moving,sprint,dashing){
+ if(!MP.on||MP.lost)return;
+ sendT-=dt;
+ if(sendT<=0){sendT=.05;send({t:'p',x:+P.pos.x.toFixed(2),y:+cam.position.y.toFixed(2),z:+P.pos.z.toFixed(2),yaw:+P.yaw.toFixed(3),pitch:+P.pitch.toFixed(3),dash:dashing?1:0,mv:moving?1:0,a:P.dead?0:1})}
+ if(MP.host){snapT-=dt;if(snapT<=0){snapT=.066;send({t:'rs',r:robots.map(r=>[r.id,+r.x.toFixed(2),+r.z.toFixed(2),+r.g.rotation.y.toFixed(2)])})}}
+ if(MP.remote)updAvatar(MP.remote,dt);
+}
+function send(o){if(MP.ws&&MP.ws.readyState===1)MP.ws.send(JSON.stringify(o))}
+function roomTxt(){$('room').textContent=MP.on?'ODA '+MP.code+' · '+MP.name+(MP.remote?' + '+MP.remote.name:' (eş bekleniyor)'):''}
+function addPeer(name){if(MP.remote)scene.remove(MP.remote.g);MP.remote=mkAvatar(name);roomTxt()}
+function respawn(){P.hp=P.ar=100;P.dead=false;P.pos.set(0,1.7,14);P.vel.set(0,0,0);P.dashCd=0;dmgFx=0}
+function connect(){
+ return new Promise((res,rej)=>{
+  let ws;try{ws=new WebSocket(MP.url)}catch(e){return rej(new Error('Geçersiz sunucu adresi'))}
+  MP.ws=ws;ws.onopen=()=>res();ws.onerror=()=>rej(new Error('Sunucuya bağlanılamadı'));
+  ws.onmessage=e=>onMsg(JSON.parse(e.data));
+  ws.onclose=()=>{
+   if(MP.ws!==ws||!MP.on||MP.leaving)return;
+   MP.lost=true;state='lost';firing=false;document.exitPointerLock();
+   setMenu('BAĞLANTI KOPTU','Sunucuyla bağlantı kesildi. Oda 60 saniye korunur.','YENİDEN BAĞLAN');
+  };
+ });
+}
+function reconnect(){
+ $('ms').textContent='Bağlanılıyor...';
+ connect().then(()=>send({t:'join',code:MP.code,name:MP.name,token:MP.token})).catch(e=>{$('ms').textContent=e.message});
+}
+function onMsg(m){
+ const rb=id=>robots.find(o=>o.id===id);
+ switch(m.t){
+ case 'err':$('mperr').textContent=m.m;if(MP.lost)$('ms').textContent=m.m;break;
+ case 'joined':
+  MP.on=true;MP.id=m.pid;MP.token=m.token;MP.code=m.code;MP.host=m.host;MP.list=m.robots;
+  if(m.peer)addPeer(m.peer);
+  if(m.rejoin){robots.forEach(r=>scene.remove(r.g));robots.length=0;spawnList(m.robots);MP.lost=false;state='pause';setMenu('BAĞLANTI KURULDU','Odaya yeniden bağlandın.','DEVAM ET')}
+  else{reset();state='menu';setMenu(m.created?'ODA OLUŞTURULDU':'ODAYA KATILDIN','ODA KODU: '+m.code+' — Aynı takımdasınız, sadece robotlar düşman.','OYUNA BAŞLA')}
+  roomTxt();break;
+ case 'peer':addPeer(m.name);break;
+ case 'peerleft':if(MP.remote){scene.remove(MP.remote.g);MP.remote=null}roomTxt();break;
+ case 'host':MP.host=true;break;
+ case 'p':{const q=MP.remote;if(q){q.tx=m.x;q.ty=m.y;q.tz=m.z;q.tyaw=m.yaw;q.alive=!!m.a;q.dash=!!m.dash}break}
+ case 'rs':if(!MP.host)m.r.forEach(a=>{const r=rb(a[0]);if(r){r.tx=a[1];r.tz=a[2];r.trot=a[3]}});break;
+ case 'rh':{const r=rb(m.id);if(r){r.hp=m.hp;r.flash=.08;r.main.emissive.setHex(0xffffff);if(MP.host){r.stun=.12;r.alert=8}}break}
+ case 'rk':{const r=rb(m.id);if(r)killRobot(r);break}
+ case 'rp':if(!MP.host){
+  const mm=new T.Mesh(sphG,pm(0xff5522));mm.scale.setScalar(m.s);mm.position.set(m.o[0],m.o[1],m.o[2]);scene.add(mm);
+  projs.push({m:mm,v:new T.Vector3(m.v[0],m.v[1],m.v[2]),l:3,dmg:m.d});sRob(cl(1-Math.hypot(m.o[0]-P.pos.x,m.o[2]-P.pos.z)/80,.05,1))}break;
+ case 'f':{const q=MP.remote;if(!q)break;q.flashT=.05;tracer(new T.Vector3(...m.a),new T.Vector3(...m.b));burst(new T.Vector3(...m.b),0xffb74d,3,6,.1,.3);
+  noise(.09,2800,.4*cl(1-Math.hypot(q.x-P.pos.x,q.z-P.pos.z)/100,.05,1));break}
+ case 'win':end('win');break;
+ case 'start':MP.list=m.robots;reset();break;
+ }
+}
+function mpStart(kind){
+ MP.name=($('pname').value.trim()||'Oyuncu').slice(0,14);MP.url=$('srv').value.trim();MP.leaving=false;
+ $('mperr').textContent='Bağlanılıyor...';
+ connect().then(()=>send(kind==='create'?{t:'create',name:MP.name}:{t:'join',name:MP.name,code:$('code').value.trim().toUpperCase()})).catch(e=>{$('mperr').textContent=e.message});
+}
+$('srv').value=location.protocol.startsWith('http')?(location.protocol==='https:'?'wss://':'ws://')+location.host:'ws://localhost:3000';
+$('cr').onclick=()=>{initAudio();mpStart('create')};
+$('jn').onclick=()=>{initAudio();mpStart('join')};
+$('leave').onclick=()=>{MP.leaving=true;send({t:'leave'});if(MP.ws)MP.ws.close();location.reload()};
+addEventListener('beforeunload',()=>{MP.leaving=true;send({t:'leave'})});
+
+/* ---------- GİRDİ ---------- */
+const lockEl=renderer.domElement;
+function lock(){const p=lockEl.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}
+$('btn').onclick=()=>{
+ initAudio();
+ if(MP.on){
+  if(MP.lost){reconnect();return}
+  if(state==='over'&&P.dead)respawn();
+  if(state==='win')send({t:'restart'});
+  lock();return;
+ }
+ if(state==='menu'||state==='over'||state==='win')reset();
+ lock();
+};
+document.addEventListener('pointerlockchange',()=>{
+ if(document.pointerLockElement===lockEl){state='play';$('menu').style.display='none'}
+ else if(state==='play'){state='pause';firing=false;for(const k in keys)keys[k]=false;setMenu('DURAKLATILDI','Devam etmek için butona tıkla.','DEVAM ET')}
+});
+document.addEventListener('mousemove',e=>{
+ if(state!=='play')return;
+ P.yaw-=e.movementX*.0022;P.pitch=cl(P.pitch-e.movementY*.0022,-1.5,1.5);
+});
+document.addEventListener('mousedown',e=>{if(e.button===0&&state==='play')firing=true});
+document.addEventListener('mouseup',e=>{if(e.button===0)firing=false});
+document.addEventListener('keydown',e=>{
+ keys[e.code]=true;
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat)dash()}
+});
+document.addEventListener('keyup',e=>{keys[e.code]=false});
+
+reset();state='menu';
+let last=performance.now();
+function loop(now){
+ requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(state==='play'||(MP.on&&!MP.lost))update(dt);
+ else{t+=dt;for(const c of cars){const m=c.m;if(c.ax)m.position.x+=c.d*c.sp*dt;else m.position.z+=c.d*c.sp*dt}}
+ cam.position.y=cam.position.y||1.7;
+ renderer.render(scene,cam);
+}
+cam.position.copy(P.pos);cam.rotation.set(0,0,0);
+remE.textContent=TOTAL;
+requestAnimationFrame(loop);
+})();
+</script></body></html>
